@@ -41,7 +41,10 @@ public class GLVideoRenderer extends VideoRenderer implements GLSurfaceView.Rend
     @Override
     public void drawVideoFrame(byte[] data, int width, int height, int rotation, boolean mirror) {
         // Only the latest frame is kept, so frames are dropped if the GL thread falls behind.
-        mPendingFrame.set(new Frame(data, width, height, rotation, mirror));
+        Frame dropped = mPendingFrame.getAndSet(new Frame(data, width, height, rotation, mirror));
+        if (dropped != null) {
+            recycleFrame(dropped.data);
+        }
         requestRender();
     }
 
@@ -59,6 +62,7 @@ public class GLVideoRenderer extends VideoRenderer implements GLSurfaceView.Rend
         Frame frame = mPendingFrame.getAndSet(null);
         if (frame != null) {
             draw(frame.data, frame.width, frame.height, frame.rotation, frame.mirror);
+            recycleFrame(frame.data);
         }
         render();
     }

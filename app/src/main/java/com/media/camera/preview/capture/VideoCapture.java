@@ -5,14 +5,17 @@ import android.media.Image;
 import android.media.ImageReader;
 
 import java.nio.ByteBuffer;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Created by oleg on 11/2/17.
  */
 
-public class VideoCapture implements ImageReader.OnImageAvailableListener {
+public class VideoCapture implements ImageReader.OnImageAvailableListener, FrameBufferPool {
 
     private final PreviewFrameHandler mPreviewFrameHandler;
+    private final ConcurrentLinkedQueue<byte[]> mFreeBuffers = new ConcurrentLinkedQueue<>();
+    private byte[] mRowData = new byte[0];
 
     public VideoCapture(PreviewFrameHandler frameHandler) {
         mPreviewFrameHandler = frameHandler;
@@ -31,12 +34,27 @@ public class VideoCapture implements ImageReader.OnImageAvailableListener {
         }
     }
 
-    private static byte[] YUV_420_888_data(Image image) {
+    @Override
+    public void recycle(byte[] buffer) {
+        mFreeBuffers.offer(buffer);
+    }
+
+    private byte[] obtainBuffer(int size) {
+        byte[] buffer;
+        while ((buffer = mFreeBuffers.poll()) != null) {
+            if (buffer.length == size) {
+                return buffer;
+            }
+        }
+        return new byte[size];
+    }
+
+    private byte[] YUV_420_888_data(Image image) {
         final int imageWidth = image.getWidth();
         final int imageHeight = image.getHeight();
         final Image.Plane[] planes = image.getPlanes();
-        byte[] data = new byte[imageWidth * imageHeight *
-                ImageFormat.getBitsPerPixel(ImageFormat.YUV_420_888) / 8];
+        byte[] data = obtainBuffer(imageWidth * imageHeight *
+                ImageFormat.getBitsPerPixel(ImageFormat.YUV_420_888) / 8);
         int offset = 0;
 
         for (int plane = 0; plane < planes.length; ++plane) {
@@ -51,9 +69,19 @@ public class VideoCapture implements ImageReader.OnImageAvailableListener {
                 // Copy whole plane from buffer into |data| at once.
                 buffer.get(data, offset, planeWidth * planeHeight);
                 offset += planeWidth * planeHeight;
+            } else if (pixelStride == 1) {
+                // Rows are padded, copy them one by one skipping the padding.
+                for (int row = 0; row < planeHeight; ++row) {
+                    buffer.position(row * rowStride);
+                    buffer.get(data, offset, planeWidth);
+                    offset += planeWidth;
+                }
             } else {
                 // Copy pixels one by one respecting pixelStride and rowStride.
-                byte[] rowData = new byte[rowStride];
+                if (mRowData.length < rowStride) {
+                    mRowData = new byte[rowStride];
+                }
+                byte[] rowData = mRowData;
                 for (int row = 0; row < planeHeight - 1; ++row) {
                     buffer.get(rowData, 0, rowStride);
                     for (int col = 0; col < planeWidth; ++col) {

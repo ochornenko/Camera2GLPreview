@@ -3,6 +3,8 @@ package com.media.camera.preview.render;
 import android.content.res.AssetManager;
 import android.view.Surface;
 
+import com.media.camera.preview.capture.FrameBufferPool;
+
 /**
  * Created by oleg on 11/2/17.
  */
@@ -23,6 +25,7 @@ public abstract class VideoRenderer {
     }
 
     private long mNativeContext; // using by native
+    private FrameBufferPool mFrameBufferPool;
 
     protected native void create(int type);
 
@@ -42,6 +45,16 @@ public abstract class VideoRenderer {
 
     public void destroyRenderer() {
         destroy();
+    }
+
+    public void setFrameBufferPool(FrameBufferPool pool) {
+        mFrameBufferPool = pool;
+    }
+
+    protected void recycleFrame(byte[] data) {
+        if (mFrameBufferPool != null) {
+            mFrameBufferPool.recycle(data);
+        }
     }
 
     static {

@@ -69,6 +69,7 @@ public class CameraController implements PreviewFrameHandler {
         mContext = context;
         mVideoRenderer = videoRenderer;
         mVideoCapture = new VideoCapture(this);
+        mVideoRenderer.setFrameBufferPool(mVideoCapture);
     }
 
     @Override
