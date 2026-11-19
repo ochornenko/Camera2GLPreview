@@ -39,10 +39,14 @@ set(SPV_OUTPUT_FILES "")
 foreach(SHADER_PATH ${GRAPHICS_SHADERS})
     get_filename_component(SHADER_NAME ${SHADER_PATH} NAME)
     set(SPV_PATH "${SHADER_OUT_DIR}/${SHADER_NAME}.spv")
+    # Each ABI builds in parallel into the same assets folder, so write a private
+    # file and rename it into place atomically.
+    set(SPV_TMP_PATH "${SPV_PATH}.${ANDROID_ABI}.tmp")
 
     add_custom_command(
         OUTPUT ${SPV_PATH}
-        COMMAND ${GLSLC_EXECUTABLE} -O ${SHADER_PATH} -o ${SPV_PATH}
+        COMMAND ${GLSLC_EXECUTABLE} -O ${SHADER_PATH} -o ${SPV_TMP_PATH}
+        COMMAND ${CMAKE_COMMAND} -E rename ${SPV_TMP_PATH} ${SPV_PATH}
         DEPENDS ${SHADER_PATH}
         COMMENT "Vulkan Compiling Shader: ${SHADER_NAME} -> SPIR-V"
     )
