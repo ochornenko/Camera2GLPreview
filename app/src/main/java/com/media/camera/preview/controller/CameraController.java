@@ -51,6 +51,7 @@ public class CameraController implements PreviewFrameHandler {
     private final VideoRenderer mVideoRenderer;
     private final VideoCapture mVideoCapture;
     private final Semaphore mCameraOpenCloseLock = new Semaphore(1);
+    private volatile boolean mOpenPending = false;
     private CameraCaptureSession mCaptureSession;
     private CameraDevice mCameraDevice;
     private String mCameraId;
@@ -147,9 +148,11 @@ public class CameraController implements PreviewFrameHandler {
             if (!mCameraOpenCloseLock.tryAcquire(2500, TimeUnit.MILLISECONDS)) {
                 throw new RuntimeException("Time out waiting to lock camera opening.");
             }
+            mOpenPending = true;
             manager.openCamera(mCameraId, mStateCallback, mBackgroundHandler);
-        } catch (CameraAccessException e) {
+        } catch (CameraAccessException | IllegalArgumentException | SecurityException e) {
             Log.e(TAG, "Cannot access the camera " + e);
+            releaseOpenLock();
         } catch (InterruptedException e) {
             throw new RuntimeException("Interrupted while trying to lock camera opening.", e);
         }
@@ -225,25 +228,36 @@ public class CameraController implements PreviewFrameHandler {
         @Override
         public void onOpened(@NonNull CameraDevice cameraDevice) {
             // This method is called when the camera is opened.  We start camera preview here.
-            mCameraOpenCloseLock.release();
             mCameraDevice = cameraDevice;
+            releaseOpenLock();
             createCaptureSession();
         }
 
         @Override
         public void onDisconnected(@NonNull CameraDevice cameraDevice) {
-            mCameraOpenCloseLock.release();
+            releaseOpenLock();
             cameraDevice.close();
             mCameraDevice = null;
         }
 
         @Override
         public void onError(@NonNull CameraDevice cameraDevice, int error) {
-            mCameraOpenCloseLock.release();
+            releaseOpenLock();
             cameraDevice.close();
             mCameraDevice = null;
         }
     };
+
+    /**
+     * Releases the lock taken in {@link #openCamera()} once; later disconnect or error
+     * callbacks for an already opened camera must not release it again.
+     */
+    private void releaseOpenLock() {
+        if (mOpenPending) {
+            mOpenPending = false;
+            mCameraOpenCloseLock.release();
+        }
+    }
 
     private void createCaptureSession() {
         try {

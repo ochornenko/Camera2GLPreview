@@ -4,6 +4,9 @@ import android.content.Context;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 public class SimpleGestureFilter extends GestureDetector.SimpleOnGestureListener {
 
     public enum SwipeDirection {
@@ -26,7 +29,11 @@ public class SimpleGestureFilter extends GestureDetector.SimpleOnGestureListener
     }
 
     @Override
-    public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
+    public boolean onFling(@Nullable MotionEvent e1, @NonNull MotionEvent e2, float velocityX, float velocityY) {
+        if (e1 == null) {
+            return false;
+        }
+
         if (e1.getX() - e2.getX() > SWIPE_MIN_DISTANCE && Math.abs(velocityX) > SWIPE_THRESHOLD_VELOCITY) {
             mListener.onSwipe(SwipeDirection.SWIPE_LEFT);
             return true;
