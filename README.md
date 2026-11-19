@@ -4,9 +4,9 @@ Android camera preview application using Camera2 API. Capturing is implemented i
 in C++ with OpenGL ES/Vulkan using NDK and JNI.
 
 - Rendering video using GLSL Shaders with OpenGL ES/Vulkan. App starts with OpenGL ES renderer,
-  swipe left initially to use Vulkan renderer.
+  swipe right on the first filter to use Vulkan renderer, swipe left to return to OpenGL ES.
 - Realtime camera filters. Processing video frames in GLSL Shaders (OpenGL ES) to apply filters.
-  Swipe right to change filter.
+  Swipe left for the next filter, swipe right for the previous one.
 - Swipe up to change preview size.
 - Double tap to switch camera.
 
