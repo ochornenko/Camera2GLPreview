@@ -23,6 +23,8 @@ public:
 private:
     void deletePrograms();
 
+    GLuint getProgram(size_t filter);
+
     size_t m_filter = 0;
     size_t m_prevFilter = 0;
 

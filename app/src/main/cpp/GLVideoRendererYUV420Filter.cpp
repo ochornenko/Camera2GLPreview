@@ -50,15 +50,23 @@ void GLVideoRendererYUV420Filter::render() {
     if (m_filter < m_fragmentShader.size() && (m_filter != m_prevFilter || !m_program)) {
         m_prevFilter = m_filter;
 
-        GLuint &program = m_programs[m_filter];
-        if (!program) {
-            program = create_program(kVertexShader, m_fragmentShader[m_filter], m_vertexShader,
-                                     m_pixelShader);
-        }
+        // Fall back to the cached default filter so the base class never creates
+        // a program that m_programs doesn't own.
+        GLuint program = getProgram(m_filter);
+        if (!program) program = getProgram(0);
         if (program) {
             setProgram(program);
         }
     }
 
     GLVideoRendererYUV420::render();
+}
+
+GLuint GLVideoRendererYUV420Filter::getProgram(size_t filter) {
+    GLuint &program = m_programs[filter];
+    if (!program) {
+        program = create_program(kVertexShader, m_fragmentShader[filter], m_vertexShader,
+                                 m_pixelShader);
+    }
+    return program;
 }
