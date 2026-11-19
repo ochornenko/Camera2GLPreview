@@ -7,7 +7,6 @@ import androidx.annotation.NonNull;
 import androidx.fragment.app.FragmentActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import android.util.DisplayMetrics;
 import android.util.Size;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -32,9 +31,6 @@ public abstract class BaseActivity extends FragmentActivity implements SimpleGes
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
-        DisplayMetrics displayMetrics = new DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getMetrics(displayMetrics);
 
         mDetector = new SimpleGestureFilter(this, this);
         mResolutionDialog = new ResolutionDialog(this);

@@ -162,9 +162,6 @@ private:
 
     bool updateTextures();
 
-    bool
-    mapMemoryTypeToIndex(uint32_t typeBits, VkFlags requirements_mask, uint32_t *typeIndex) const;
-
     void deleteSwapChain() const;
 
     void deleteCommandPool() const;
@@ -182,7 +179,7 @@ private:
     bool isInitialized() const;
 
     VkResult allocateMemoryTypeFromProperties(uint32_t typeBits, VkFlags requirements_mask,
-                                              uint32_t *typeIndex);
+                                              uint32_t *typeIndex) const;
 
     static size_t
     getBufferOffset(VulkanTexture *texture, TextureType type, size_t width, size_t height);

@@ -982,26 +982,6 @@ void VKVideoRendererYUV420::createCommandPool() {
                               &m_render.semaphore))
 }
 
-// A helper function
-bool VKVideoRendererYUV420::mapMemoryTypeToIndex(uint32_t typeBits, VkFlags requirements_mask,
-                                                 uint32_t *typeIndex) const {
-    VkPhysicalDeviceMemoryProperties memoryProperties;
-    vkGetPhysicalDeviceMemoryProperties(m_deviceInfo.physicalDevice, &memoryProperties);
-    // Search memtypes to find first index with those properties
-    for (uint32_t i = 0; i < 32; i++) {
-        if ((typeBits & 1) == 1) {
-            // Type is available, does it match user properties?
-            if ((memoryProperties.memoryTypes[i].propertyFlags & requirements_mask) ==
-                requirements_mask) {
-                *typeIndex = i;
-                return true;
-            }
-        }
-        typeBits >>= 1;
-    }
-    return false;
-}
-
 void VKVideoRendererYUV420::updateUniformBuffers() {
     mat4f_load_rotate_mat(m_ubo.rotation, m_rotation);
 
@@ -1100,7 +1080,8 @@ void VKVideoRendererYUV420::createBuffer(VkDeviceSize size, VkBufferUsageFlags u
     };
 
     // Assign the proper memory type for that buffer
-    mapMemoryTypeToIndex(memReq.memoryTypeBits, properties, &allocInfo.memoryTypeIndex);
+    CALL_VK(allocateMemoryTypeFromProperties(memReq.memoryTypeBits, properties,
+                                             &allocInfo.memoryTypeIndex))
 
     // Allocate memory for the buffer
     CALL_VK(vkAllocateMemory(m_deviceInfo.device, &allocInfo, nullptr, &bufferMemory))
@@ -1221,7 +1202,7 @@ bool VKVideoRendererYUV420::isInitialized() const {
 // for the memory type ( each BIT of an 32 bit integer is a type ).
 VkResult VKVideoRendererYUV420::allocateMemoryTypeFromProperties(uint32_t typeBits,
                                                                  VkFlags requirements_mask,
-                                                                 uint32_t *typeIndex) {
+                                                                 uint32_t *typeIndex) const {
     // Search memtypes to find first index with those properties
     for (uint32_t i = 0; i < 32; i++) {
         if ((typeBits & 1) == 1) {

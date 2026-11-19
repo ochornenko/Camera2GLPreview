@@ -35,7 +35,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 public class CameraController implements PreviewFrameHandler {
-    private static final String TAG = CameraController.class.toString();
+    private static final String TAG = CameraController.class.getSimpleName();
     private static final int IMAGE_BUFFER_SIZE = 3;
 
     private static final SparseIntArray ORIENTATIONS = new SparseIntArray();

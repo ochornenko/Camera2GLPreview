@@ -9,7 +9,7 @@ import android.view.ViewGroup;
 
 import java.util.List;
 
-public class ItemAdapter<T> extends RecyclerView.Adapter<ItemAdapter.ViewHolder> {
+public class ItemAdapter<T> extends RecyclerView.Adapter<ItemAdapter.ViewHolder<T>> {
 
     private List<T> mItems;
     private final ItemListener<T> mListener;
@@ -24,20 +24,21 @@ public class ItemAdapter<T> extends RecyclerView.Adapter<ItemAdapter.ViewHolder>
     @NonNull
     @Override
     @SuppressWarnings("unchecked")
-    public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        return new ViewHolder((RecyclerViewRow<T>) LayoutInflater.from(parent.getContext())
+    public ViewHolder<T> onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        ViewHolder<T> holder = new ViewHolder<>((RecyclerViewRow<T>) LayoutInflater.from(parent.getContext())
                 .inflate(mLayoutId, parent, false));
+        holder.itemView.setOnClickListener(view -> {
+            int position = holder.getBindingAdapterPosition();
+            if (mListener != null && position != RecyclerView.NO_POSITION) {
+                mListener.onItemClick(mItems.get(position));
+            }
+        });
+        return holder;
     }
 
     @Override
-    @SuppressWarnings("unchecked")
-    public void onBindViewHolder(@NonNull final ViewHolder holder, int position) {
+    public void onBindViewHolder(@NonNull ViewHolder<T> holder, int position) {
         holder.mRow.setData(mItems.get(position));
-        ((View) holder.mRow).setOnClickListener(view -> {
-            if (mListener != null) {
-                mListener.onItemClick(mItems.get(holder.getAdapterPosition()));
-            }
-        });
     }
 
     @Override
@@ -72,10 +73,10 @@ public class ItemAdapter<T> extends RecyclerView.Adapter<ItemAdapter.ViewHolder>
         diffResult.dispatchUpdatesTo(this);
     }
 
-    static class ViewHolder extends RecyclerView.ViewHolder {
-        private final RecyclerViewRow mRow;
+    static class ViewHolder<T> extends RecyclerView.ViewHolder {
+        private final RecyclerViewRow<T> mRow;
 
-        ViewHolder(RecyclerViewRow itemView) {
+        ViewHolder(RecyclerViewRow<T> itemView) {
             super((View) itemView);
             mRow = itemView;
         }
