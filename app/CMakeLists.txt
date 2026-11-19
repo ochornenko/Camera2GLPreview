@@ -3,17 +3,17 @@
 
 # Sets the minimum version of CMake required to build the native library.
 
-cmake_minimum_required(VERSION 3.4.1)
+cmake_minimum_required(VERSION 3.22.1)
 
-set(CMAKE_VERBOSE_MAKEFILE on)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++14")
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(SRC_DIR src/main/cpp)
 
 # Locate glslc inside the active Android NDK
 find_program(GLSLC_EXECUTABLE glslc
     HINTS
-        "${ANDROID_NDK}/shader-tools/darwin-x86_64"
+        "${ANDROID_NDK}/shader-tools/${ANDROID_HOST_TAG}"
         "${ANDROID_NDK}/shader-tools"
 )
 
