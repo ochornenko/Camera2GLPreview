@@ -15,9 +15,26 @@ GLVideoRendererYUV420Filter::GLVideoRendererYUV420Filter() {
     m_fragmentShader.push_back(kFragmentShader10);
     m_fragmentShader.push_back(kFragmentShader11);
     m_fragmentShader.push_back(kFragmentShader12);
+
+    m_programs.assign(m_fragmentShader.size(), 0);
 }
 
-GLVideoRendererYUV420Filter::~GLVideoRendererYUV420Filter() = default;
+GLVideoRendererYUV420Filter::~GLVideoRendererYUV420Filter() {
+    deletePrograms();
+}
+
+void GLVideoRendererYUV420Filter::init(ANativeWindow *window, AAssetManager *assetManager,
+                                       size_t width, size_t height) {
+    deletePrograms();
+    GLVideoRendererYUV420::init(window, assetManager, width, height);
+}
+
+void GLVideoRendererYUV420Filter::deletePrograms() {
+    for (auto &program: m_programs) {
+        if (program == m_program) m_program = 0;
+        delete_program(program);
+    }
+}
 
 void GLVideoRendererYUV420Filter::setParameters(uint32_t params) {
     GLVideoRendererYUV420::setParameters(params);
@@ -33,9 +50,14 @@ void GLVideoRendererYUV420Filter::render() {
     if (m_filter < m_fragmentShader.size() && (m_filter != m_prevFilter || !m_program)) {
         m_prevFilter = m_filter;
 
-        isProgramChanged = true;
-        delete_program(m_program);
-        createProgram(kVertexShader, m_fragmentShader.at(m_filter));
+        GLuint &program = m_programs[m_filter];
+        if (!program) {
+            program = create_program(kVertexShader, m_fragmentShader[m_filter], m_vertexShader,
+                                     m_pixelShader);
+        }
+        if (program) {
+            setProgram(program);
+        }
     }
 
     GLVideoRendererYUV420::render();

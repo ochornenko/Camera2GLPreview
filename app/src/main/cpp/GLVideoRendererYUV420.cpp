@@ -144,6 +144,9 @@ bool GLVideoRendererYUV420::createTextures() {
     auto widthY = (GLsizei) m_frameWidth;
     auto heightY = (GLsizei) m_frameHeight;
 
+    // Plane rows are tightly packed and their width isn't always a multiple of 4.
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
     glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &m_textureIdY);
     glBindTexture(GL_TEXTURE_2D, m_textureIdY);
@@ -195,34 +198,41 @@ bool GLVideoRendererYUV420::createTextures() {
         return false;
     }
 
+    m_textureWidth = m_frameWidth;
+    m_textureHeight = m_frameHeight;
+
     return true;
 }
 
 bool GLVideoRendererYUV420::updateTextures() {
     if (!m_pDataY) return false;
 
+    if (m_textureWidth != m_frameWidth || m_textureHeight != m_frameHeight) {
+        deleteTextures();
+    }
+
     if (!m_textureIdY && !m_textureIdU && !m_textureIdV && !createTextures()) return false;
 
     if (isDirty) {
+        auto widthY = (GLsizei) m_frameWidth;
+        auto heightY = (GLsizei) m_frameHeight;
+        auto widthUV = (GLsizei) m_frameWidth / 2;
+        auto heightUV = (GLsizei) m_frameHeight / 2;
+
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_textureIdY);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, (GLsizei) m_frameWidth,
-                     (GLsizei) m_frameHeight, 0,
-                     GL_LUMINANCE, GL_UNSIGNED_BYTE, m_pDataY.get());
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, widthY, heightY,
+                        GL_LUMINANCE, GL_UNSIGNED_BYTE, m_pDataY.get());
 
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, m_textureIdU);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, (GLsizei) m_frameWidth / 2,
-                     (GLsizei) m_frameHeight / 2,
-                     0,
-                     GL_LUMINANCE, GL_UNSIGNED_BYTE, m_pDataU);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, widthUV, heightUV,
+                        GL_LUMINANCE, GL_UNSIGNED_BYTE, m_pDataU);
 
         glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, m_textureIdV);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, (GLsizei) m_frameWidth / 2,
-                     (GLsizei) m_frameHeight / 2,
-                     0,
-                     GL_LUMINANCE, GL_UNSIGNED_BYTE, m_pDataV);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, widthUV, heightUV,
+                        GL_LUMINANCE, GL_UNSIGNED_BYTE, m_pDataV);
 
         isDirty = false;
     }
@@ -254,16 +264,28 @@ void GLVideoRendererYUV420::deleteTextures() {
 
         m_textureIdV = 0;
     }
+
+    m_textureWidth = 0;
+    m_textureHeight = 0;
 }
 
 int GLVideoRendererYUV420::createProgram(const char *pVertexSource, const char *pFragmentSource) {
-    m_program = create_program(pVertexSource, pFragmentSource, m_vertexShader, m_pixelShader);
+    GLuint program = create_program(pVertexSource, pFragmentSource, m_vertexShader, m_pixelShader);
 
-    if (!m_program) {
+    if (!program) {
         check_gl_error("Create program");
         LOGE("Could not create program.");
         return 0;
     }
+
+    setProgram(program);
+
+    return program;
+}
+
+void GLVideoRendererYUV420::setProgram(GLuint program) {
+    m_program = program;
+    isProgramChanged = true;
 
     m_vertexPos = glGetAttribLocation(m_program, "position");
     m_rotationLoc = glGetUniformLocation(m_program, "rotation");
@@ -273,8 +295,6 @@ int GLVideoRendererYUV420::createProgram(const char *pVertexSource, const char *
     m_textureVLoc = glGetUniformLocation(m_program, "s_textureV");
     m_textureSize = glGetUniformLocation(m_program, "texSize");
     m_textureLoc = glGetAttribLocation(m_program, "texcoord");
-
-    return m_program;
 }
 
 GLuint GLVideoRendererYUV420::useProgram() {

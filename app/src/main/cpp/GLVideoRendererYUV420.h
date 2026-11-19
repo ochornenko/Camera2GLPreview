@@ -26,6 +26,8 @@ public:
 protected:
     virtual GLuint useProgram();
 
+    void setProgram(GLuint program);
+
     GLuint m_program;
     GLuint m_vertexShader;
     GLuint m_pixelShader;
@@ -50,6 +52,9 @@ private:
     GLuint m_textureIdY;
     GLuint m_textureIdU;
     GLuint m_textureIdV;
+
+    size_t m_textureWidth = 0;
+    size_t m_textureHeight = 0;
 
     GLuint m_vertexPos;
     GLint m_rotationLoc;
