@@ -26,9 +26,9 @@ GLuint load_shader(GLenum shaderType, const char *pSource) {
                     LOGE("Could not compile shader %d:\n%s\n", shaderType, buf);
                     free(buf);
                 }
-                glDeleteShader(shader);
-                shader = 0;
             }
+            glDeleteShader(shader);
+            shader = 0;
         }
     }
     return shader;
@@ -40,7 +40,11 @@ GLuint create_program(const char *pVertexSource, const char *pFragmentSource, GL
     if (!vertexShader) return 0;
 
     pixelShader = load_shader(GL_FRAGMENT_SHADER, pFragmentSource);
-    if (!pixelShader) return 0;
+    if (!pixelShader) {
+        glDeleteShader(vertexShader);
+        vertexShader = 0;
+        return 0;
+    }
 
     GLuint program = glCreateProgram();
     if (program) {
