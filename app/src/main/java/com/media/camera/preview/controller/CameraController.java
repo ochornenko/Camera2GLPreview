@@ -13,14 +13,18 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.OutputConfiguration;
+import android.hardware.camera2.params.SessionConfiguration;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.ImageReader;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import androidx.annotation.NonNull;
 import android.util.Log;
 import android.util.Size;
 import android.util.SparseIntArray;
+import android.view.Display;
 import android.view.Surface;
 
 import com.media.camera.preview.capture.PreviewFrameHandler;
@@ -263,9 +267,11 @@ public class CameraController implements PreviewFrameHandler {
     private void createCaptureSession() {
         try {
             if (null == mCameraDevice || null == mImageReader) return;
-            mCameraDevice.createCaptureSession(Collections.singletonList(mImageReader.getSurface()),
-                    sessionStateCallback, mBackgroundHandler);
-
+            final Handler handler = mBackgroundHandler;
+            SessionConfiguration config = new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
+                    Collections.singletonList(new OutputConfiguration(mImageReader.getSurface())),
+                    handler::post, sessionStateCallback);
+            mCameraDevice.createCaptureSession(config);
         } catch (CameraAccessException e) {
             Log.e(TAG, "createCaptureSession " + e);
         }
@@ -376,8 +382,12 @@ public class CameraController implements PreviewFrameHandler {
         }
     }
 
+    @SuppressWarnings("deprecation")
     private int getOrientation() {
-        int rotation = ((Activity) mContext).getWindowManager().getDefaultDisplay().getRotation();
+        Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? mContext.getDisplay()
+                : ((Activity) mContext).getWindowManager().getDefaultDisplay();
+        int rotation = display.getRotation();
         return (ORIENTATIONS.get(rotation) + mSensorOrientation + 270) % 360;
     }
 
