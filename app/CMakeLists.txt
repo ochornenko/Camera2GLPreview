@@ -10,6 +10,48 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++14")
 
 set(SRC_DIR src/main/cpp)
 
+# Locate glslc inside the active Android NDK
+find_program(GLSLC_EXECUTABLE glslc
+    HINTS
+        "${ANDROID_NDK}/shader-tools/darwin-x86_64"
+        "${ANDROID_NDK}/shader-tools"
+)
+
+if(NOT GLSLC_EXECUTABLE)
+    message(FATAL_ERROR "glslc compiler not found! Verify your NDK installation or specify its location.")
+endif()
+
+# Define the source folder and target assets folder
+set(SHADER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/main/shaders")
+set(SHADER_OUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/main/assets/shaders")
+
+# Create the output directory if it doesn't exist yet
+file(MAKE_DIRECTORY ${SHADER_OUT_DIR})
+
+# Find all graphics shaders in your shader directory
+file(GLOB GRAPHICS_SHADERS
+        "${SHADER_SRC_DIR}/*.vert"
+        "${SHADER_SRC_DIR}/*.frag")
+
+set(SPV_OUTPUT_FILES "")
+
+# Loop through and set up a custom command for each shader
+foreach(SHADER_PATH ${GRAPHICS_SHADERS})
+    get_filename_component(SHADER_NAME ${SHADER_PATH} NAME)
+    set(SPV_PATH "${SHADER_OUT_DIR}/${SHADER_NAME}.spv")
+
+    add_custom_command(
+        OUTPUT ${SPV_PATH}
+        COMMAND ${GLSLC_EXECUTABLE} -O ${SHADER_PATH} -o ${SPV_PATH}
+        DEPENDS ${SHADER_PATH}
+        COMMENT "Vulkan Compiling Shader: ${SHADER_NAME} -> SPIR-V"
+    )
+    list(APPEND SPV_OUTPUT_FILES ${SPV_PATH})
+endforeach()
+
+# Create a target for the shaders
+add_custom_target(CompileShaders DEPENDS ${SPV_OUTPUT_FILES})
+
 # Creates and names a library, sets it as either STATIC
 # or SHARED, and provides the relative paths to its source code.
 # You can define multiple libraries, and CMake builds them for you.
@@ -62,3 +104,5 @@ target_link_libraries( # Specifies the target library.
         vulkan
         ${log-lib}
         ${GLESv2-lib})
+
+add_dependencies(media-lib CompileShaders)
