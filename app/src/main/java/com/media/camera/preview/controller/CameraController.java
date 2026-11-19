@@ -54,7 +54,7 @@ public class CameraController implements PreviewFrameHandler {
     private CameraCaptureSession mCaptureSession;
     private CameraDevice mCameraDevice;
     private String mCameraId;
-    private Integer mFacing;
+    private int mFacing = CameraCharacteristics.LENS_FACING_FRONT;
     private Handler mBackgroundHandler;
     private HandlerThread mBackgroundThread;
     private ImageReader mImageReader;
@@ -83,7 +83,8 @@ public class CameraController implements PreviewFrameHandler {
         mWidth = width;
         mHeight = height;
 
-        setupCameraId(CameraCharacteristics.LENS_FACING_FRONT);
+        closeCamera();
+        setupCameraId(mFacing);
 
         mPreviewSize = getOptimalPreviewSize(width, height);
 
@@ -128,6 +129,11 @@ public class CameraController implements PreviewFrameHandler {
      */
     public void openCamera() {
         if (checkSelfPermission(mContext, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+
+        if (mCameraId == null || mPreviewSize == null) {
+            Log.e(TAG, "No camera available");
             return;
         }
 
@@ -324,21 +330,32 @@ public class CameraController implements PreviewFrameHandler {
     private void setupCameraId(int lensFacing) {
         CameraManager manager = (CameraManager) mContext.getSystemService(Context.CAMERA_SERVICE);
         try {
-            for (String cameraId : manager.getCameraIdList()) {
-                CameraCharacteristics characteristics = manager.getCameraCharacteristics(cameraId);
-
-                Integer facing = characteristics.get(CameraCharacteristics.LENS_FACING);
-                if (facing == lensFacing) {
-                    StreamConfigurationMap streamConfigs = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-                    if (streamConfigs != null) {
-                        mOutputSizes = Arrays.asList(streamConfigs.getOutputSizes(ImageFormat.YUV_420_888));
-                    }
-                    mSensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
-                    mCameraId = cameraId;
-                    mFacing = manager.getCameraCharacteristics(cameraId).get(CameraCharacteristics.LENS_FACING);
+            String[] cameraIds = manager.getCameraIdList();
+            String selectedId = null;
+            for (String cameraId : cameraIds) {
+                Integer facing = manager.getCameraCharacteristics(cameraId).get(CameraCharacteristics.LENS_FACING);
+                if (facing != null && facing == lensFacing) {
+                    selectedId = cameraId;
                     break;
                 }
             }
+            if (selectedId == null && cameraIds.length > 0) {
+                selectedId = cameraIds[0];
+            }
+            if (selectedId == null) {
+                mCameraId = null;
+                return;
+            }
+
+            CameraCharacteristics characteristics = manager.getCameraCharacteristics(selectedId);
+            StreamConfigurationMap streamConfigs = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            mOutputSizes = streamConfigs != null
+                    ? Arrays.asList(streamConfigs.getOutputSizes(ImageFormat.YUV_420_888))
+                    : new ArrayList<>();
+            mSensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
+            Integer facing = characteristics.get(CameraCharacteristics.LENS_FACING);
+            mFacing = facing != null ? facing : lensFacing;
+            mCameraId = selectedId;
         } catch (CameraAccessException e) {
             Log.e(TAG, "Cannot access the camera." + e);
         }
