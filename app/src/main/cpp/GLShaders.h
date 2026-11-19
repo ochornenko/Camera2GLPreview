@@ -438,27 +438,26 @@ static const char kFragmentShader9[] =
         return res;\
     }\
     float nearestLevel(float col, int mode) {\
-        int levCount;\
-        if (mode==0) levCount = kHueLevCount;\
-        if (mode==1) levCount = kSatLevCount;\
-        if (mode==2) levCount = kValLevCount;\
-        for (int i=0; i<levCount-1; i++ ) {\
-            if (mode==0) {\
+        if (mode==0) {\
+            for (int i=0; i<kHueLevCount-1; i++) {\
                 if (col >= hueLevels[i] && col <= hueLevels[i+1]) {\
                     return hueLevels[i+1];\
                 }\
             }\
-            if (mode==1) {\
+        } else if (mode==1) {\
+            for (int i=0; i<kSatLevCount-1; i++) {\
                 if (col >= satLevels[i] && col <= satLevels[i+1]) {\
                     return satLevels[i+1];\
                 }\
             }\
-            if (mode==2) {\
+        } else {\
+            for (int i=0; i<kValLevCount-1; i++) {\
                 if (col >= valLevels[i] && col <= valLevels[i+1]) {\
                     return valLevels[i+1];\
                 }\
             }\
         }\
+        return col;\
     }\
     float avgIntensity(vec4 pix) {\
         return (pix.r + pix.g + pix.b)/3.;\
