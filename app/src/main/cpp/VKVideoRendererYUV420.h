@@ -1,5 +1,3 @@
-#include <__bit_reference>
-
 #ifndef _VK_VIDEO_RENDERER_YUV_H_
 #define _VK_VIDEO_RENDERER_YUV_H_
 
@@ -45,13 +43,15 @@ private:
     struct VulkanTexture {
         VkSampler sampler;
         VkImage image;
-        __unused VkImageLayout imageLayout;
         VkSubresourceLayout layout;
         VkDeviceMemory mem;
         VkImageView view;
         size_t width;
         size_t height;
         void *mapped;
+        // Linear staging image, used only when the GPU can't sample linear images directly.
+        VkImage stageImage;
+        VkDeviceMemory stageMem;
     };
 
     struct VulkanDeviceInfo {
@@ -80,7 +80,7 @@ private:
         std::unique_ptr<VkImage[]> displayImages;
         std::unique_ptr<VkImageView[]> displayViews;
     };
-    VulkanSwapchainInfo m_swapchainInfo;
+    VulkanSwapchainInfo m_swapchainInfo{};
 
     struct VulkanRenderInfo {
         VkRenderPass renderPass;
@@ -90,7 +90,7 @@ private:
         VkSemaphore semaphore;
         VkFence fence;
     };
-    VulkanRenderInfo m_render;
+    VulkanRenderInfo m_render{};
 
     struct VulkanGfxPipelineInfo {
         VkDescriptorSetLayout descLayout;
@@ -153,6 +153,8 @@ private:
     void copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
 
     static void copyTextureData(VulkanTexture *texture, uint8_t *data);
+
+    static void recordTextureCopy(VkCommandBuffer cmdBuffer, const VulkanTexture &texture);
 
     void updateDescriptorSet();
 

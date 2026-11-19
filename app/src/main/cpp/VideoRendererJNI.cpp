@@ -20,6 +20,9 @@ JCMCPRV(void, init)(JNIEnv *env, jobject obj, jobject surface, jobject assetMana
     auto *aAssetManager = assetManager ? AAssetManager_fromJava(env, assetManager) : nullptr;
 
     if (context) context->init(window, aAssetManager, (size_t) width, (size_t) height);
+
+    // A Vulkan surface holds its own reference to the window.
+    if (window) ANativeWindow_release(window);
 }
 
 JCMCPRV(void, render)(JNIEnv *env, jobject obj) {

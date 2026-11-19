@@ -34,5 +34,7 @@ public class VKVideoRenderer extends VideoRenderer implements SurfaceHolder.Call
 
     @Override
     public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+        // The camera is already stopped in onPause, so no draw() can run concurrently.
+        destroy();
     }
 }

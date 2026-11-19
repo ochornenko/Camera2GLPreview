@@ -17,16 +17,26 @@ VKVideoRendererYUV420::VKVideoRendererYUV420()
 }
 
 VKVideoRendererYUV420::~VKVideoRendererYUV420() {
-    deleteCommandPool();
-    deleteGraphicsPipeline();
-    deleteTextures();
-    deleteUniformBuffers();
-    deleteBuffers();
-    deleteRenderPass();
-    deleteSwapChain();
+    if (m_deviceInfo.device != VK_NULL_HANDLE) {
+        vkDeviceWaitIdle(m_deviceInfo.device);
 
-    vkDestroyDevice(m_deviceInfo.device, nullptr);
-    vkDestroyInstance(m_deviceInfo.instance, nullptr);
+        if (isInitialized()) {
+            deleteCommandPool();
+            deleteGraphicsPipeline();
+            deleteTextures();
+            deleteUniformBuffers();
+            deleteBuffers();
+            deleteRenderPass();
+        }
+        deleteSwapChain();
+
+        vkDestroyDevice(m_deviceInfo.device, nullptr);
+    }
+
+    if (m_deviceInfo.instance != VK_NULL_HANDLE) {
+        vkDestroySurfaceKHR(m_deviceInfo.instance, m_deviceInfo.surface, nullptr);
+        vkDestroyInstance(m_deviceInfo.instance, nullptr);
+    }
 
     m_deviceInfo.initialized = false;
 }
@@ -47,6 +57,9 @@ void VKVideoRendererYUV420::createRenderPipeline() {
 
 void VKVideoRendererYUV420::init(ANativeWindow *window, AAssetManager *assetManager, size_t width,
                                  size_t height) {
+    // A renderer is created per surface, so a repeated surfaceChanged must not create a second device.
+    if (m_deviceInfo.instance != VK_NULL_HANDLE) return;
+
     m_surfaceWidth = width;
     m_surfaceHeight = height;
 
@@ -63,7 +76,9 @@ void VKVideoRendererYUV420::init(ANativeWindow *window, AAssetManager *assetMana
     };
 
     createDevice(window, &appInfo);
-    createSwapChain();
+    if (m_deviceInfo.device != VK_NULL_HANDLE) {
+        createSwapChain();
+    }
 }
 
 void VKVideoRendererYUV420::render() {
@@ -104,6 +119,8 @@ void VKVideoRendererYUV420::render() {
 
 void VKVideoRendererYUV420::draw(uint8_t *buffer, size_t length, size_t width, size_t height,
                                  float rotation, bool mirror) {
+    if (m_swapchainInfo.swapchain == VK_NULL_HANDLE) return;
+
     bool sizeChanged = m_frameWidth != width || m_frameHeight != height;
     bool transformChanged = m_rotation != rotation || m_mirror != mirror;
 
@@ -200,7 +217,13 @@ void VKVideoRendererYUV420::deleteTextures() const {
         vkDestroyImageView(m_deviceInfo.device, texture.view, nullptr);
         vkDestroyImage(m_deviceInfo.device, texture.image, nullptr);
         vkDestroySampler(m_deviceInfo.device, texture.sampler, nullptr);
-        vkUnmapMemory(m_deviceInfo.device, texture.mem);
+        if (texture.stageImage != VK_NULL_HANDLE) {
+            vkUnmapMemory(m_deviceInfo.device, texture.stageMem);
+            vkDestroyImage(m_deviceInfo.device, texture.stageImage, nullptr);
+            vkFreeMemory(m_deviceInfo.device, texture.stageMem, nullptr);
+        } else {
+            vkUnmapMemory(m_deviceInfo.device, texture.mem);
+        }
         vkFreeMemory(m_deviceInfo.device, texture.mem, nullptr);
     }
 }
@@ -249,6 +272,10 @@ VKVideoRendererYUV420::createDevice(ANativeWindow *platformWindow, VkApplication
     // for this sample, we use the very first GPU device found on the system
     uint32_t gpuCount = 0;
     CALL_VK(vkEnumeratePhysicalDevices(m_deviceInfo.instance, &gpuCount, nullptr))
+    if (gpuCount == 0) {
+        LOGE("No Vulkan device available");
+        return;
+    }
     std::vector<VkPhysicalDevice> tmpGpus(gpuCount);
     CALL_VK(vkEnumeratePhysicalDevices(m_deviceInfo.instance, &gpuCount, tmpGpus.data()))
     m_deviceInfo.physicalDevice = tmpGpus[0];  // Pick up the first GPU Device
@@ -268,12 +295,18 @@ VKVideoRendererYUV420::createDevice(ANativeWindow *platformWindow, VkApplication
     uint32_t queueFamilyIndex;
     for (queueFamilyIndex = 0; queueFamilyIndex < queueFamilyCount;
          queueFamilyIndex++) {
-        if (queueFamilyProperties[queueFamilyIndex].queueFlags &
-            VK_QUEUE_GRAPHICS_BIT) {
+        VkBool32 presentSupported = VK_FALSE;
+        vkGetPhysicalDeviceSurfaceSupportKHR(m_deviceInfo.physicalDevice, queueFamilyIndex,
+                                             m_deviceInfo.surface, &presentSupported);
+        if ((queueFamilyProperties[queueFamilyIndex].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+            presentSupported) {
             break;
         }
     }
-    assert(queueFamilyIndex < queueFamilyCount);
+    if (queueFamilyIndex == queueFamilyCount) {
+        LOGE("No queue family supports graphics and present");
+        return;
+    }
     m_deviceInfo.queueFamilyIndex = queueFamilyIndex;
     // Create a logical device (vulkan device)
     float priorities[] = {
@@ -302,12 +335,10 @@ VKVideoRendererYUV420::createDevice(ANativeWindow *platformWindow, VkApplication
 
     CALL_VK(vkCreateDevice(m_deviceInfo.physicalDevice, &deviceCreateInfo, nullptr,
                            &m_deviceInfo.device))
-    vkGetDeviceQueue(m_deviceInfo.device, 0, 0, &m_deviceInfo.queue);
+    vkGetDeviceQueue(m_deviceInfo.device, m_deviceInfo.queueFamilyIndex, 0, &m_deviceInfo.queue);
 }
 
 void VKVideoRendererYUV420::createSwapChain() {
-    memset(&m_swapchainInfo, 0, sizeof(m_swapchainInfo));
-
     // Get the surface capabilities because:
     //   - It contains the minimal and max length of the chain, we will need it
     //   - It's necessary to query the supported surface format (R8G8B8A8 for instance ...)
@@ -328,7 +359,17 @@ void VKVideoRendererYUV420::createSwapChain() {
     for (chosenFormat = 0; chosenFormat < formatCount; chosenFormat++) {
         if (formats[chosenFormat].format == VK_FORMAT_R8G8B8A8_UNORM) break;
     }
-    assert(chosenFormat < formatCount);
+    if (chosenFormat == formatCount) chosenFormat = 0;
+
+    VkCompositeAlphaFlagBitsKHR compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    for (auto flag: {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+                     VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+                     VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR}) {
+        if (surfaceCapabilities.supportedCompositeAlpha & flag) {
+            compositeAlpha = flag;
+            break;
+        }
+    }
 
     m_swapchainInfo.displaySize = surfaceCapabilities.currentExtent;
     m_swapchainInfo.displayFormat = formats[chosenFormat].format;
@@ -348,6 +389,7 @@ void VKVideoRendererYUV420::createSwapChain() {
             .queueFamilyIndexCount = 1,
             .pQueueFamilyIndices = &m_deviceInfo.queueFamilyIndex,
             .preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+            .compositeAlpha = compositeAlpha,
             .presentMode = VK_PRESENT_MODE_FIFO_KHR,
             .clipped = VK_FALSE,
             .oldSwapchain = VK_NULL_HANDLE,
@@ -362,8 +404,12 @@ void VKVideoRendererYUV420::createSwapChain() {
 
 void VKVideoRendererYUV420::deleteSwapChain() const {
     for (int i = 0; i < m_swapchainInfo.swapchainLength; i++) {
-        vkDestroyFramebuffer(m_deviceInfo.device, m_swapchainInfo.framebuffers[i], nullptr);
-        vkDestroyImageView(m_deviceInfo.device, m_swapchainInfo.displayViews[i], nullptr);
+        if (m_swapchainInfo.framebuffers) {
+            vkDestroyFramebuffer(m_deviceInfo.device, m_swapchainInfo.framebuffers[i], nullptr);
+        }
+        if (m_swapchainInfo.displayViews) {
+            vkDestroyImageView(m_deviceInfo.device, m_swapchainInfo.displayViews[i], nullptr);
+        }
     }
 
     vkDestroySwapchainKHR(m_deviceInfo.device, m_swapchainInfo.swapchain, nullptr);
@@ -381,9 +427,9 @@ void VKVideoRendererYUV420::deleteGraphicsPipeline() {
     if (m_gfxPipeline.pipeline == VK_NULL_HANDLE) return;
     vkDestroyPipeline(m_deviceInfo.device, m_gfxPipeline.pipeline, nullptr);
     vkDestroyPipelineCache(m_deviceInfo.device, m_gfxPipeline.cache, nullptr);
-    vkFreeDescriptorSets(m_deviceInfo.device, m_gfxPipeline.descPool, 1, &m_gfxPipeline.descSet);
     vkDestroyDescriptorPool(m_deviceInfo.device, m_gfxPipeline.descPool, nullptr);
     vkDestroyPipelineLayout(m_deviceInfo.device, m_gfxPipeline.layout, nullptr);
+    vkDestroyDescriptorSetLayout(m_deviceInfo.device, m_gfxPipeline.descLayout, nullptr);
 }
 
 void VKVideoRendererYUV420::createFrameBuffers(VkImageView depthView) {
@@ -502,6 +548,12 @@ void VKVideoRendererYUV420::setImageLayout(VkCommandBuffer cmdBuffer, VkImage im
 
         case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
             imageMemoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            break;
+
+        case VK_IMAGE_LAYOUT_GENERAL:
+            imageMemoryBarrier.dstAccessMask = (destStages & VK_PIPELINE_STAGE_TRANSFER_BIT)
+                                               ? VK_ACCESS_TRANSFER_READ_BIT
+                                               : VK_ACCESS_SHADER_READ_BIT;
             break;
 
         case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
@@ -756,7 +808,9 @@ void VKVideoRendererYUV420::updateDescriptorSet() {
     for (int32_t idx = 0; idx < kTextureCount; idx++) {
         texDsts[idx].sampler = textures[idx].sampler;
         texDsts[idx].imageView = textures[idx].view;
-        texDsts[idx].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        texDsts[idx].imageLayout = textures[idx].stageImage != VK_NULL_HANDLE
+                                   ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                   : VK_IMAGE_LAYOUT_GENERAL;
     }
 
     VkWriteDescriptorSet writeDst[2]{
@@ -828,7 +882,7 @@ void VKVideoRendererYUV420::createCommandPool() {
             .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
             .pNext = nullptr,
             .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-            .queueFamilyIndex = 0,
+            .queueFamilyIndex = m_deviceInfo.queueFamilyIndex,
     };
     CALL_VK(vkCreateCommandPool(m_deviceInfo.device, &cmdPoolCreateInfo, nullptr,
                                 &m_render.cmdPool))
@@ -858,13 +912,20 @@ void VKVideoRendererYUV420::createCommandPool() {
         };
         CALL_VK(vkBeginCommandBuffer(m_render.cmdBuffer[bufferIndex], &cmdBufferBeginInfo))
 
-        // transition the buffer into color attachment
-        setImageLayout(m_render.cmdBuffer[bufferIndex],
-                       m_swapchainInfo.displayImages[bufferIndex],
-                       VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                       VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+        for (const auto &texture: textures) {
+            if (texture.stageImage == VK_NULL_HANDLE) continue;
+            setImageLayout(m_render.cmdBuffer[bufferIndex], texture.image,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT);
+            recordTextureCopy(m_render.cmdBuffer[bufferIndex], texture);
+            setImageLayout(m_render.cmdBuffer[bufferIndex], texture.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        }
 
         // Now we start a render pass. Any draw command has to be recorded in a render pass
         VkClearValue clearValues;
@@ -898,12 +959,6 @@ void VKVideoRendererYUV420::createCommandPool() {
         vkCmdDrawIndexed(m_render.cmdBuffer[bufferIndex], m_indexCount, 1, 0, 0, 0);
 
         vkCmdEndRenderPass(m_render.cmdBuffer[bufferIndex]);
-        setImageLayout(m_render.cmdBuffer[bufferIndex],
-                       m_swapchainInfo.displayImages[bufferIndex],
-                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                       VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                       VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         CALL_VK(vkEndCommandBuffer(m_render.cmdBuffer[bufferIndex]))
     }
 
@@ -1009,8 +1064,8 @@ void VKVideoRendererYUV420::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, V
             .signalSemaphoreCount = 0,
             .pSignalSemaphores = nullptr,
     };
-    CALL_VK(vkQueueSubmit(m_deviceInfo.queue, 1, &submitInfo, fence) != VK_SUCCESS)
-    CALL_VK(vkWaitForFences(m_deviceInfo.device, 1, &fence, VK_TRUE, 100000000) != VK_SUCCESS)
+    CALL_VK(vkQueueSubmit(m_deviceInfo.queue, 1, &submitInfo, fence))
+    CALL_VK(vkWaitForFences(m_deviceInfo.device, 1, &fence, VK_TRUE, 100000000))
     vkDestroyFence(m_deviceInfo.device, fence, nullptr);
 
     vkFreeCommandBuffers(m_deviceInfo.device, cmdPool, 1, &cmdBuffer);
@@ -1070,7 +1125,7 @@ void VKVideoRendererYUV420::createUniformBuffers() {
     memcpy(data, &m_ubo, bufferSize);
     vkUnmapMemory(m_deviceInfo.device, stagingBufferMemory);
 
-    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                  m_buffers.uboBuffer, m_buffers.uboBufferMemory);
 
@@ -1134,7 +1189,7 @@ void VKVideoRendererYUV420::createIndexBuffer() {
     memcpy(data, indices, bufferSize);
     vkUnmapMemory(m_deviceInfo.device, stagingBufferMemory);
 
-    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                  m_buffers.indexBuffer, m_buffers.indexBufferMemory);
 
@@ -1211,6 +1266,19 @@ void VKVideoRendererYUV420::copyTextureData(VulkanTexture *texture, uint8_t *dat
     }
 }
 
+void VKVideoRendererYUV420::recordTextureCopy(VkCommandBuffer cmdBuffer, const VulkanTexture &texture) {
+    VkImageCopy region{
+            .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .srcOffset = {0, 0, 0},
+            .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .dstOffset = {0, 0, 0},
+            .extent = {static_cast<uint32_t>(texture.width),
+                       static_cast<uint32_t>(texture.height), 1},
+    };
+    vkCmdCopyImage(cmdBuffer, texture.stageImage, VK_IMAGE_LAYOUT_GENERAL,
+                   texture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+}
+
 VkResult
 VKVideoRendererYUV420::loadTexture(uint8_t *buffer, TextureType type, size_t width, size_t height,
                                    VulkanTexture *texture, VkImageUsageFlags usage,
@@ -1233,6 +1301,8 @@ VKVideoRendererYUV420::loadTexture(uint8_t *buffer, TextureType type, size_t wid
     }
 
     size_t offset = getBufferOffset(texture, type, width, height);
+    texture->stageImage = VK_NULL_HANDLE;
+    texture->stageMem = VK_NULL_HANDLE;
 
     // Allocate the linear texture so texture could be copied over
     VkImageCreateInfo imageCreateInfo = {
@@ -1266,7 +1336,8 @@ VKVideoRendererYUV420::loadTexture(uint8_t *buffer, TextureType type, size_t wid
     vkGetImageMemoryRequirements(m_deviceInfo.device, texture->image, &memReqs);
     memAlloc.allocationSize = memReqs.size;
     VK_CHECK(allocateMemoryTypeFromProperties(memReqs.memoryTypeBits,
-                                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                                               &memAlloc.memoryTypeIndex))
     CALL_VK(vkAllocateMemory(m_deviceInfo.device, &memAlloc, nullptr, &texture->mem))
     CALL_VK(vkBindImageMemory(m_deviceInfo.device, texture->image, texture->mem, 0))
@@ -1281,8 +1352,6 @@ VKVideoRendererYUV420::loadTexture(uint8_t *buffer, TextureType type, size_t wid
 
         copyTextureData(texture, buffer + offset);
     }
-
-    texture->imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
     VkCommandPoolCreateInfo cmdPoolCreateInfo{
             .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -1311,18 +1380,16 @@ VKVideoRendererYUV420::loadTexture(uint8_t *buffer, TextureType type, size_t wid
             .pInheritanceInfo = nullptr};
     CALL_VK(vkBeginCommandBuffer(gfxCmd, &cmdBufferInfo))
 
-    // If linear is supported, we are done
-    VkImage stageImage = VK_NULL_HANDLE;
-    VkDeviceMemory stageMem = VK_NULL_HANDLE;
+    // The linear image is written by the host every frame, which is only allowed in GENERAL layout.
     if (!needBlit) {
         setImageLayout(gfxCmd, texture->image, VK_IMAGE_LAYOUT_PREINITIALIZED,
-                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_IMAGE_LAYOUT_GENERAL,
                        VK_PIPELINE_STAGE_HOST_BIT,
                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     } else {
-        // save current image and mem as staging image and memory
-        stageImage = texture->image;
-        stageMem = texture->mem;
+        // Keep the mapped linear image as staging; the frame command buffers copy it every frame.
+        texture->stageImage = texture->image;
+        texture->stageMem = texture->mem;
         texture->image = VK_NULL_HANDLE;
         texture->mem = VK_NULL_HANDLE;
 
@@ -1342,36 +1409,14 @@ VKVideoRendererYUV420::loadTexture(uint8_t *buffer, TextureType type, size_t wid
         CALL_VK(vkAllocateMemory(m_deviceInfo.device, &memAlloc, nullptr, &texture->mem))
         CALL_VK(vkBindImageMemory(m_deviceInfo.device, texture->image, texture->mem, 0))
 
-        // transitions image out of UNDEFINED type
-        setImageLayout(gfxCmd, stageImage, VK_IMAGE_LAYOUT_PREINITIALIZED,
-                       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        setImageLayout(gfxCmd, texture->stageImage, VK_IMAGE_LAYOUT_PREINITIALIZED,
+                       VK_IMAGE_LAYOUT_GENERAL,
                        VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         setImageLayout(gfxCmd, texture->image, VK_IMAGE_LAYOUT_UNDEFINED,
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                       VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+                       VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
-        VkImageCopy bltInfo;
-        bltInfo.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        bltInfo.srcSubresource.mipLevel = 0;
-        bltInfo.srcSubresource.baseArrayLayer = 0;
-        bltInfo.srcSubresource.layerCount = 1;
-        bltInfo.srcOffset.x = 0;
-        bltInfo.srcOffset.y = 0;
-        bltInfo.srcOffset.z = 0;
-        bltInfo.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        bltInfo.dstSubresource.mipLevel = 0;
-        bltInfo.dstSubresource.baseArrayLayer = 0;
-        bltInfo.dstSubresource.layerCount = 1;
-        bltInfo.dstOffset.x = 0;
-        bltInfo.dstOffset.y = 0;
-        bltInfo.dstOffset.z = 0;
-        bltInfo.extent.width = static_cast<uint32_t>(texture->width);
-        bltInfo.extent.height = static_cast<uint32_t>(texture->height);
-        bltInfo.extent.depth = 1;
-
-        vkCmdCopyImage(gfxCmd, stageImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                       &bltInfo);
+        recordTextureCopy(gfxCmd, *texture);
 
         setImageLayout(gfxCmd, texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -1399,16 +1444,12 @@ VKVideoRendererYUV420::loadTexture(uint8_t *buffer, TextureType type, size_t wid
             .signalSemaphoreCount = 0,
             .pSignalSemaphores = nullptr,
     };
-    CALL_VK(vkQueueSubmit(m_deviceInfo.queue, 1, &submitInfo, fence) != VK_SUCCESS)
-    CALL_VK(vkWaitForFences(m_deviceInfo.device, 1, &fence, VK_TRUE, 100000000) != VK_SUCCESS)
+    CALL_VK(vkQueueSubmit(m_deviceInfo.queue, 1, &submitInfo, fence))
+    CALL_VK(vkWaitForFences(m_deviceInfo.device, 1, &fence, VK_TRUE, 100000000))
     vkDestroyFence(m_deviceInfo.device, fence, nullptr);
 
     vkFreeCommandBuffers(m_deviceInfo.device, cmdPool, 1, &gfxCmd);
     vkDestroyCommandPool(m_deviceInfo.device, cmdPool, nullptr);
-    if (stageImage != VK_NULL_HANDLE) {
-        vkDestroyImage(m_deviceInfo.device, stageImage, nullptr);
-        vkFreeMemory(m_deviceInfo.device, stageMem, nullptr);
-    }
     return VK_SUCCESS;
 }
 
@@ -1441,6 +1482,16 @@ void VKVideoRendererYUV420::createRenderPass() {
             .preserveAttachmentCount = 0,
             .pPreserveAttachments = nullptr,
     };
+    // Wait for the acquired swapchain image before the render pass writes to it.
+    VkSubpassDependency dependency{
+            .srcSubpass = VK_SUBPASS_EXTERNAL,
+            .dstSubpass = 0,
+            .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .srcAccessMask = 0,
+            .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            .dependencyFlags = 0,
+    };
     VkRenderPassCreateInfo renderPassCreateInfo{
             .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
             .pNext = nullptr,
@@ -1448,8 +1499,8 @@ void VKVideoRendererYUV420::createRenderPass() {
             .pAttachments = &attachmentDescriptions,
             .subpassCount = 1,
             .pSubpasses = &subpassDescription,
-            .dependencyCount = 0,
-            .pDependencies = nullptr,
+            .dependencyCount = 1,
+            .pDependencies = &dependency,
     };
     CALL_VK(vkCreateRenderPass(m_deviceInfo.device, &renderPassCreateInfo, nullptr,
                                &m_render.renderPass))
