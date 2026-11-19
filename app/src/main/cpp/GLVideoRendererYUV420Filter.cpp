@@ -25,20 +25,17 @@ void GLVideoRendererYUV420Filter::setParameters(uint32_t params) {
 }
 
 uint32_t GLVideoRendererYUV420Filter::getParameters() {
-    m_params |= (m_fragmentShader.size() << 4) & 0x000000F0;
-
-    return m_params;
+    // Called from the UI thread, so only report the immutable filter count.
+    return (m_fragmentShader.size() << 4) & 0x000000F0;
 }
 
 void GLVideoRendererYUV420Filter::render() {
-    if (m_filter != m_prevFilter) {
+    if (m_filter < m_fragmentShader.size() && (m_filter != m_prevFilter || !m_program)) {
         m_prevFilter = m_filter;
 
-        if (m_filter >= 0 && m_filter < m_fragmentShader.size()) {
-            isProgramChanged = true;
-            delete_program(m_program);
-            createProgram(kVertexShader, m_fragmentShader.at(m_filter));
-        }
+        isProgramChanged = true;
+        delete_program(m_program);
+        createProgram(kVertexShader, m_fragmentShader.at(m_filter));
     }
 
     GLVideoRendererYUV420::render();

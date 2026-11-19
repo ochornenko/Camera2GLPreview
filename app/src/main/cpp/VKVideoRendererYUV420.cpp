@@ -104,25 +104,24 @@ void VKVideoRendererYUV420::render() {
 
 void VKVideoRendererYUV420::draw(uint8_t *buffer, size_t length, size_t width, size_t height,
                                  float rotation, bool mirror) {
+    bool sizeChanged = m_frameWidth != width || m_frameHeight != height;
+    bool transformChanged = m_rotation != rotation || m_mirror != mirror;
+
     m_pBuffer = buffer;
     m_rotation = rotation;
     m_mirror = mirror;
+    m_frameWidth = width;
+    m_frameHeight = height;
 
-    if (isInitialized() && (m_frameWidth != width || m_frameHeight != height)) {
-        m_frameWidth = width;
-        m_frameHeight = height;
-
+    if (isInitialized() && (sizeChanged || transformChanged)) {
         deleteUniformBuffers();
-        deleteTextures();
+        if (sizeChanged) deleteTextures();
         deleteCommandPool();
 
         createUniformBuffers();
-        createTextures();
+        if (sizeChanged) createTextures();
         updateDescriptorSet();
         createCommandPool();
-    } else {
-        m_frameWidth = width;
-        m_frameHeight = height;
     }
 
     if (!isInitialized()) {
@@ -250,8 +249,8 @@ VKVideoRendererYUV420::createDevice(ANativeWindow *platformWindow, VkApplication
     // for this sample, we use the very first GPU device found on the system
     uint32_t gpuCount = 0;
     CALL_VK(vkEnumeratePhysicalDevices(m_deviceInfo.instance, &gpuCount, nullptr))
-    VkPhysicalDevice tmpGpus[gpuCount];
-    CALL_VK(vkEnumeratePhysicalDevices(m_deviceInfo.instance, &gpuCount, tmpGpus))
+    std::vector<VkPhysicalDevice> tmpGpus(gpuCount);
+    CALL_VK(vkEnumeratePhysicalDevices(m_deviceInfo.instance, &gpuCount, tmpGpus.data()))
     m_deviceInfo.physicalDevice = tmpGpus[0];  // Pick up the first GPU Device
 
     vkGetPhysicalDeviceMemoryProperties(m_deviceInfo.physicalDevice,

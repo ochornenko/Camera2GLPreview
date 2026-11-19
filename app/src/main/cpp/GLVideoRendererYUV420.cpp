@@ -40,12 +40,19 @@ void GLVideoRendererYUV420::init(ANativeWindow *window, AAssetManager *assetMana
                                  size_t height) {
     m_surfaceWidth = width;
     m_surfaceHeight = height;
+
+    // The EGL context may have been recreated, which invalidates every GL object we hold.
+    deleteTextures();
+    delete_program(m_program);
+
+    isProgramChanged = true;
+    isDirty = m_pDataY != nullptr;
 }
 
 void GLVideoRendererYUV420::render() {
     glViewport(0, 0, m_surfaceWidth, m_surfaceHeight);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
 
     if (!updateTextures() || !useProgram()) return;
 
@@ -107,6 +114,9 @@ void GLVideoRendererYUV420::updateFrame(const video_frame &frame) {
 
 void GLVideoRendererYUV420::draw(uint8_t *buffer, size_t length, size_t width, size_t height,
                                  float rotation, bool mirror) {
+    if (m_rotation != rotation || m_mirror != mirror) {
+        isProgramChanged = true;
+    }
     m_rotation = rotation;
     m_mirror = mirror;
 
@@ -189,6 +199,8 @@ bool GLVideoRendererYUV420::createTextures() {
 }
 
 bool GLVideoRendererYUV420::updateTextures() {
+    if (!m_pDataY) return false;
+
     if (!m_textureIdY && !m_textureIdU && !m_textureIdV && !createTextures()) return false;
 
     if (isDirty) {
@@ -213,11 +225,9 @@ bool GLVideoRendererYUV420::updateTextures() {
                      GL_LUMINANCE, GL_UNSIGNED_BYTE, m_pDataV);
 
         isDirty = false;
-
-        return true;
     }
 
-    return false;
+    return true;
 }
 
 void GLVideoRendererYUV420::deleteTextures() {

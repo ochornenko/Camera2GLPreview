@@ -2,11 +2,14 @@ package com.media.camera.preview.render;
 
 import android.opengl.GLSurfaceView;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 public class GLVideoRenderer extends VideoRenderer implements GLSurfaceView.Renderer {
 
+    private final AtomicReference<Frame> mPendingFrame = new AtomicReference<>();
     private GLSurfaceView mGLSurface;
 
     public GLVideoRenderer() {
@@ -21,14 +24,30 @@ public class GLVideoRenderer extends VideoRenderer implements GLSurfaceView.Rend
         mGLSurface.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
     }
 
+    public void onResume() {
+        mGLSurface.onResume();
+    }
+
+    public void onPause() {
+        mGLSurface.onPause();
+    }
+
+    @Override
+    public void destroyRenderer() {
+        // Native GL resources must be released on the GL thread, serialized with render().
+        mGLSurface.queueEvent(this::destroy);
+    }
+
     @Override
     public void drawVideoFrame(byte[] data, int width, int height, int rotation, boolean mirror) {
-        draw(data, width, height, rotation, mirror);
+        // Only the latest frame is kept, so frames are dropped if the GL thread falls behind.
+        mPendingFrame.set(new Frame(data, width, height, rotation, mirror));
         requestRender();
     }
 
     public void setVideoParameters(int params) {
-        setParameters(params);
+        mGLSurface.queueEvent(() -> setParameters(params));
+        requestRender();
     }
 
     public int getVideoParameters() {
@@ -37,6 +56,10 @@ public class GLVideoRenderer extends VideoRenderer implements GLSurfaceView.Rend
 
     @Override
     public void onDrawFrame(GL10 gl) {
+        Frame frame = mPendingFrame.getAndSet(null);
+        if (frame != null) {
+            draw(frame.data, frame.width, frame.height, frame.rotation, frame.mirror);
+        }
         render();
     }
 
@@ -53,6 +76,22 @@ public class GLVideoRenderer extends VideoRenderer implements GLSurfaceView.Rend
     private void requestRender() {
         if (mGLSurface != null) {
             mGLSurface.requestRender();
+        }
+    }
+
+    private static class Frame {
+        final byte[] data;
+        final int width;
+        final int height;
+        final int rotation;
+        final boolean mirror;
+
+        Frame(byte[] data, int width, int height, int rotation, boolean mirror) {
+            this.data = data;
+            this.width = width;
+            this.height = height;
+            this.rotation = rotation;
+            this.mirror = mirror;
         }
     }
 }

@@ -7,7 +7,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
-import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -108,8 +107,8 @@ public class CameraController implements PreviewFrameHandler {
         mPreviewSize = size;
 
         stopCamera();
-        openCamera();
         startCamera();
+        openCamera();
     }
 
     public void switchCamera() {
@@ -120,8 +119,8 @@ public class CameraController implements PreviewFrameHandler {
 
         mPreviewSize = getOptimalPreviewSize(mWidth, mHeight);
 
-        openCamera();
         startCamera();
+        openCamera();
     }
 
     /**
@@ -277,6 +276,13 @@ public class CameraController implements PreviewFrameHandler {
     };
 
     public Size getOptimalPreviewSize(int w, int h) {
+        // Output sizes are in sensor orientation, so compare against the view rotated the same way.
+        if (mSensorOrientation != null && getOrientation() % 180 != 0) {
+            int tmp = w;
+            w = h;
+            h = tmp;
+        }
+
         // Use a very small tolerance because we want an exact match.
         final double ASPECT_TOLERANCE = 0.1;
         double targetRatio = (double) w / h;
@@ -325,7 +331,7 @@ public class CameraController implements PreviewFrameHandler {
                 if (facing == lensFacing) {
                     StreamConfigurationMap streamConfigs = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                     if (streamConfigs != null) {
-                        mOutputSizes = Arrays.asList(streamConfigs.getOutputSizes(SurfaceTexture.class));
+                        mOutputSizes = Arrays.asList(streamConfigs.getOutputSizes(ImageFormat.YUV_420_888));
                     }
                     mSensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
                     mCameraId = cameraId;

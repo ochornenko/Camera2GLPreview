@@ -52,6 +52,7 @@ public class GLActivity extends BaseActivity implements ActivityCompat.OnRequest
     @Override
     public void onResume() {
         super.onResume();
+        mVideoRenderer.onResume();
         if (!hasPermissionsGranted()) {
             requestCameraPermission();
         } else {
@@ -64,6 +65,7 @@ public class GLActivity extends BaseActivity implements ActivityCompat.OnRequest
         if (hasPermissionsGranted()) {
             mCameraController.stopCamera();
         }
+        mVideoRenderer.onPause();
         super.onPause();
     }
 
