@@ -34,6 +34,7 @@ JCMCPRV(void, render)(JNIEnv *env, jobject obj) {
 JCMCPRV(void, draw)(JNIEnv *env, jobject obj, jbyteArray data, jint width, jint height,
                     jint rotation, jboolean mirror) {
     jbyte *bufferPtr = env->GetByteArrayElements(data, nullptr);
+    if (!bufferPtr) return;
 
     jsize arrayLength = env->GetArrayLength(data);
 
@@ -41,7 +42,8 @@ JCMCPRV(void, draw)(JNIEnv *env, jobject obj, jbyteArray data, jint width, jint 
 
     if (context) context->draw((uint8_t *) bufferPtr, (size_t) arrayLength, (size_t) width, (size_t) height, rotation, mirror);
 
-    env->ReleaseByteArrayElements(data, bufferPtr, 0);
+    // The frame is only read, so skip copying it back to the Java array.
+    env->ReleaseByteArrayElements(data, bufferPtr, JNI_ABORT);
 }
 
 JCMCPRV(void, setParameters)(JNIEnv *env, jobject obj, jint params) {
